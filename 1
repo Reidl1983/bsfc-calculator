@@ -1,0 +1,68 @@
+# bsfc_app.py
+import streamlit as st
+
+def get_fuel_properties(fuel_type):
+    fuels = {
+        "Gasoline": {"LHV": 42.7, "AFR_stoich": 14.7},
+        "Ethanol": {"LHV": 26.8, "AFR_stoich": 9.0},
+        "Methanol": {"LHV": 19.9, "AFR_stoich": 6.4}
+    }
+    return fuels[fuel_type]
+
+def blend_fuels(blend_dict):
+    LHV = sum(get_fuel_properties(f)["LHV"] * frac for f, frac in blend_dict.items())
+    AFR = sum(get_fuel_properties(f)["AFR_stoich"] * frac for f, frac in blend_dict.items())
+    return {"LHV": LHV, "AFR_stoich": AFR}
+
+def calculate_bsfc(power_hp, afr_user, fuel, induction="NA", boost_factor=1.0):
+    power_kw = power_hp * 0.7457
+    LHV = fuel["LHV"]
+    AFR_stoich = fuel["AFR_stoich"]
+    phi = AFR_stoich / afr_user
+    lam = afr_user / AFR_stoich
+    LHV_effective = LHV * min(1, lam)
+    eta_vol = {"NA":0.9, "Turbocharged":1.0, "Supercharged":0.95}[induction]
+    if induction in ["Turbocharged", "Supercharged"]:
+        eta_vol *= boost_factor
+    eta_th = 0.35
+    mf_dot = (power_kw*1000) / (LHV_effective*1e6*eta_th)
+    bsfc = (mf_dot*3600*1000)/power_kw
+    return power_kw, mf_dot, bsfc, LHV, LHV_effective, AFR_stoich, phi, lam
+
+st.title("⚙️ BSFC Calculator with Fuel Blends & Lambda")
+
+power_hp = st.number_input("Engine Power (hp)", min_value=1.0, value=300.0)
+afr_user = st.number_input("Air-Fuel Ratio (user) [e.g., 14.7]", min_value=1.0, value=14.7)
+
+fuel_mode = st.radio("Fuel Mode", ["Single Fuel", "Blend"])
+
+if fuel_mode=="Single Fuel":
+    fuel_choice = st.selectbox("Fuel Type", ["Gasoline", "Ethanol", "Methanol"])
+    fuel = get_fuel_properties(fuel_choice)
+else:
+    st.write("Enter blend fractions (sum > 0)")
+    gas_frac = st.slider("Gasoline Fraction", 0.0, 1.0, 0.85)
+    eth_frac = st.slider("Ethanol Fraction", 0.0, 1.0, 0.15)
+    met_frac = st.slider("Methanol Fraction", 0.0, 1.0, 0.0)
+    total = gas_frac + eth_frac + met_frac
+    blend = {f: frac/total for f, frac in {"Gasoline":gas_frac,"Ethanol":eth_frac,"Methanol":met_frac}.items() if frac>0}
+    fuel = blend_fuels(blend)
+
+induction = st.selectbox("Induction Type", ["NA","Turbocharged","Supercharged"])
+boost_factor = 1.0
+if induction in ["Turbocharged","Supercharged"]:
+    boost_factor = st.slider("Boost Factor", min_value=1.0, max_value=3.0, value=1.2, step=0.05)
+
+if st.button("Calculate"):
+    power_kw, mf_dot, bsfc, LHV, LHV_eff, AFR_stoich, phi, lam = calculate_bsfc(power_hp, afr_user, fuel, induction, boost_factor)
+    st.subheader("Results")
+    st.write(f"Power: {power_kw} kW")
+    st.write(f"Fuel mass flow: {mf_dot} kg/s")
+    st.write(f"BSFC: {bsfc} g/kWh")
+    st.write(f"Fuel LHV: {LHV} MJ/kg")
+    st.write(f"Effective LHV: {LHV_eff} MJ/kg")
+    st.write(f"Stoichiometric AFR: {AFR_stoich}")
+    st.write(f"Equivalence ratio φ: {phi}")
+    st.write(f"Lambda λ: {lam}")
+    st.write(f"Induction: {induction}")
+    st.write(f"Boost factor: {boost_factor}")
